@@ -103,7 +103,7 @@ function showEditEvent(id) {
     const button = formEvent.target.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      await api('/events/' + event.id, 'PUT', data);
+      await api('/events/' + event.id, 'PUT', eventFormData(data));
       await refreshData();
       showToast('Event updated.');
       showMyEvents();

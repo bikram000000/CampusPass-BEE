@@ -29,8 +29,12 @@ let savedCache = [];
 function getEvents() { return eventCache; }
 function getTickets() { return ticketCache; }
 async function api(path, method = 'GET', body) {
-  const options = { method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } };
-  if (body) options.body = JSON.stringify(body);
+  const options = { method: method, credentials: 'same-origin', headers: {} };
+  if (body instanceof FormData) options.body = body;
+  else {
+    options.headers['Content-Type'] = 'application/json';
+    if (body) options.body = JSON.stringify(body);
+  }
   const response = await fetch('/api' + path, options);
   const data = await response.json();
   if (!response.ok) {

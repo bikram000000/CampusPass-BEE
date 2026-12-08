@@ -31,14 +31,17 @@ function eventFormHtml(event) {
       <label>Entry Fee
         <input id="eventPrice" type="number" min="0" value="${item.price === undefined ? '' : item.price}" placeholder="0">
       </label>
-
     </div>
 
     <label>Event Description
       <textarea id="eventDescription" rows="4" placeholder="Tell students about this event">${escapeText(item.description || '')}</textarea>
     </label>
 
-    <p class="upload-note">Your event gets a campus-inspired cover automatically.</p>
+    <label>Event Poster <span class="optional-label">Optional</span>
+      <input id="eventPoster" type="file" accept="image/jpeg,image/png,image/webp">
+      <small>JPEG, PNG or WebP · maximum 5 MB</small>
+    </label>
+    ${item.image ? `<img class="poster-preview" src="${escapeText(item.image)}" alt="Current event poster">` : ''}
     <p id="postError" class="error"></p>`;
 }
 
@@ -53,6 +56,14 @@ function readEventForm() {
     price: Number(document.getElementById('eventPrice').value),
     description: document.getElementById('eventDescription').value.trim()
   };
+}
+
+function eventFormData(data) {
+  const formData = new FormData();
+  Object.keys(data).forEach(function (key) { formData.append(key, data[key]); });
+  const poster = document.getElementById('eventPoster').files[0];
+  if (poster) formData.append('poster', poster);
+  return formData;
 }
 
 function validateEventForm(data, currentBooked) {
@@ -104,7 +115,7 @@ function showPostEvent() {
     const button = formEvent.target.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      await api('/events', 'POST', data);
+      await api('/events', 'POST', eventFormData(data));
       await refreshData();
       showToast('Your event is live.');
       showMyEvents();

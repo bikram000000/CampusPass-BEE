@@ -1,15 +1,18 @@
-# CampusPass — Continuous Assessment 2
+# CampusPass - Final MERN Project
 
-A campus event platform built with vanilla HTML, CSS and JavaScript, Node's HTTP module, and Express. Students discover events and manage tickets; faculty create, update and delete their own events.
+CampusPass is a full-stack campus-event platform. The React single-page app lets students discover, save and book events; faculty create, edit, cancel and delete the events they own. Express, MongoDB/Mongoose, JWT-backed sessions and Multer power the REST API.
 
 ## Run
 
 Requires Node.js 20.6+ and npm.
 
 1. Run `npm install`.
-2. Install and start MongoDB locally, or create a MongoDB Atlas database. Copy `.env.example` to `.env` if it does not already exist. Set `MONGODB_URI` and optionally `MONGODB_DB`, then replace the JWT and session secret placeholders with two different long random values. Set your faculty invitation code.
-3. Run `npm start` (or `npm run dev` for Nodemon).
-4. Open http://localhost:3000. Opening index.html directly will not run the backend.
+2. Copy `.env.example` to `.env`. Configure MongoDB Atlas (or local MongoDB), JWT and session secrets, and the faculty invitation code.
+3. Build the React frontend with `npm run build`.
+4. Run `npm start` (or `npm run dev` for Nodemon).
+5. Open http://localhost:3000.
+
+For React development, use two terminals: run `npm run dev` for Express and `npm run client:dev` for Vite, then open http://localhost:5173. Vite proxies `/api` and `/uploads` to the Express server.
 
 For Atlas, paste the driver connection string into `MONGODB_URI` and set `MONGODB_DB` to the database name you want CampusPass to use. If `querySrv ECONNREFUSED` appears, the computer's DNS service is refusing the Atlas SRV lookup; copy Atlas's standard `mongodb://` connection string from its Connect → Drivers screen, or switch to a DNS service/network that permits SRV records.
 
@@ -21,22 +24,25 @@ Select the matching role on the login screen. New faculty accounts require the i
 
 MongoDB is the main CampusPass storage. It persists accounts, events, bookings, wishlists, counters and server-side sessions in the database named by `MONGODB_DB`. The server creates its collections, indexes, demo accounts and seed events the first time it connects. Restarting the server no longer clears application data.
 
+Faculty can optionally upload one event poster (JPEG, PNG or WebP, maximum 5 MB). Multer stores the file in the local ignored `uploads/` folder and MongoDB stores its `/uploads/...` path with the event. Replacing or deleting an event removes its previous uploaded poster.
+
 Cookies hold only the protected session identifier. The session record, including the short-lived JWT used by the server, is stored in MongoDB. Browser localStorage stores only the event-sort preference; sessionStorage stores only an unfinished booking draft and selected category for the current tab.
 
-No React, TypeScript, WebSocket, file upload or JavaScript animation library is used. All visual animation is CSS. HTML and CSS are unrestricted. Built-in Date, Math and string methods support date display and validation. Mongoose defines the MongoDB models; `connect-mongo` keeps sessions in MongoDB.
+The final frontend uses React, Vite, React Router, Context API and Axios. It intentionally uses plain CSS instead of a component library so the presentation layer stays easy to explain. Mongoose defines the MongoDB models; `connect-mongo` keeps sessions in MongoDB and Multer validates optional faculty poster uploads.
 
 ## Lecture mapping
 
 | Lectures | Demonstration | Main files |
 | --- | --- | --- |
-| 1–8 | Variables, conditions, functions, form checks | `js/03_helpers.js`, `js/11_faculty_post.js` |
-| 9–14 | Arrow functions, arrays, filtering, sorting, iteration | `js/07_browse_events.js`, `server-mongodb.js` |
-| 15–16 | Objects, properties, JSON | `server-data.js`, `js/01_storage.js` |
-| 17–22 | DOM creation, navigation, events, form validation | `js/04_auth.js`, `js/05_event_cards.js`, `js/14_navigation.js` |
-| 23 | Local storage preference and session storage booking drafts/category | `js/01_storage.js`, `js/07_browse_events.js`, `js/09_student_booking.js` |
-| 24 | Template literals, spread, destructuring, default arguments | UI modules, `server-mongodb.js` |
-| 25–28 | Callbacks, Promises, async/await, Fetch and JSON errors | `js/01_storage.js`, `server-mongodb.js` |
-| 29–30 | Integrated API, forms and browser storage | Login, event and booking flows |
+| 1–30 | JavaScript foundations, arrays, objects, forms, async API work | React components and Express route helpers |
+| React setup and JSX | Vite project structure and component markup | `client/src/main.jsx`, `client/src/App.jsx` |
+| Components and props | Reusable cards, form and layout components | `client/src/components/` |
+| useState and controlled forms | Authentication, booking and faculty event forms | `AuthPage.jsx`, `BookingPage.jsx`, `EventForm.jsx` |
+| Lists, keys and conditional rendering | Filtered events, saved lists, booking states | `EventsPage.jsx`, `EventCard.jsx` |
+| useEffect and API calls | Session check, shared data refresh and live quote | `AuthContext.jsx`, `DataContext.jsx`, `BookingPage.jsx` |
+| React Router and protected routes | BrowserRouter, route parameters, nested layout | `App.jsx`, `Layout.jsx` |
+| Context API | Shared user, events, tickets and wishlist state | `client/src/context/` |
+| Axios, loading and errors | Central API client, loading and form/API error states | `api.js`, `PageState.jsx` |
 | 53 | HTTP module, request/response lifecycle, HTTP server | `http.createServer(app)` in `server-mongodb.js` |
 | 54 | npm, package.json, Nodemon, environment variables | `package.json`, `.env.example`, `process.env` |
 | 55 | Express application, routes, request and response | `server-mongodb.js` |

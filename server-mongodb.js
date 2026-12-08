@@ -1,9 +1,14 @@
 // CampusPass MongoDB server: the database stores all app records and sessions.
 const http = require('http');
 const express = require('express');
+const cors = require('cors');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
 const mongoose = require('mongoose');
+const multer = require('multer');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const seedEvents = require('./server-data');
@@ -13,7 +18,11 @@ const port = Number(process.env.PORT || 3000);
 const uri = process.env.MONGODB_URI;
 const databaseName = process.env.MONGODB_DB || 'campuspass';
 const categories = ['Technical', 'Cultural', 'Sports', 'Workshops', 'Hackathons', 'Seminars'];
+const uploadDirectory = path.join(__dirname, 'uploads');
+const clientBuildDirectory = path.join(__dirname, 'client', 'dist');
 let database;
+let provideSessionClient;
+const sessionClientPromise = new Promise(resolve => { provideSessionClient = resolve; });
 
 if (!process.env.JWT_SECRET || !process.env.SESSION_SECRET || !process.env.FACULTY_CODE || !uri) {
   throw new Error('Copy .env.example to .env and configure MongoDB plus the required secrets.');
@@ -45,6 +54,18 @@ const Wishlist = mongoose.model('Wishlist', wishlistSchema);
 const Counter = mongoose.model('Counter', new mongoose.Schema({ _id: String, value: { type: Number, default: 0 } }, schemaOptions));
 const models = { users: User, events: Event, tickets: Ticket, wishlists: Wishlist, counters: Counter };
 
+fs.mkdirSync(uploadDirectory, { recursive: true });
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, done) => done(null, uploadDirectory),
+    filename: (req, file, done) => done(null, crypto.randomUUID() + path.extname(file.originalname).toLowerCase())
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, done) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)
+    ? done(null, true)
+    : done(new Error('Only JPEG, PNG or WebP poster images are allowed.'))
+});
+
 // Existing API routes retain their clear collection vocabulary, but each action is
 // executed by a Mongoose model rather than by the native driver.
 function mongooseDatabase() {
@@ -71,15 +92,23 @@ function mongooseDatabase() {
   };
 }
 app.disable('x-powered-by');
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
+if (process.env.CLIENT_ORIGIN) {
+  const allowedOrigins = process.env.CLIENT_ORIGIN.split(',').map(origin => origin.trim());
+  app.use(cors({ origin: (origin, done) => !origin || allowedOrigins.includes(origin) ? done(null, true) : done(new Error('This origin is not allowed.'), false), credentials: true }));
+}
 app.use(express.json({ limit: '20kb' }));
+// The cookie contains only a session ID. The store reuses Mongoose's client so
+// all database connection failures follow the same controlled startup path.
 app.use(session({
   name: 'campus.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
-  store: MongoStore.create({ mongoUrl: uri, dbName: databaseName, collectionName: 'sessions', ttl: 7200 }),
+  store: MongoStore.create({ clientPromise: sessionClientPromise, dbName: databaseName, collectionName: 'sessions', ttl: 7200 }),
   cookie: { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 7200000 }
 }));
 app.use('/api', function (req, res, next) {
   res.set('Cache-Control', 'no-store');
-  if (['POST', 'PUT', 'DELETE'].includes(req.method) && (req.get('Content-Type') || '').split(';')[0] !== 'application/json') return res.status(415).json({ message: 'Send application/json.' });
+  const contentType = (req.get('Content-Type') || '').split(';')[0];
+  if (['POST', 'PUT', 'DELETE'].includes(req.method) && contentType !== 'application/json' && contentType !== 'multipart/form-data') return res.status(415).json({ message: 'Send application/json or multipart/form-data.' });
   if (!req.body) req.body = {};
   next();
 });
@@ -125,11 +154,17 @@ function startSession(req, res, next, user) {
     req.session.save(saveError => saveError ? next(saveError) : res.json({ user: publicUser(user) }));
   });
 }
-function eventInput(body, booked = 0) {
-  const { title, category, date, time, venue, seats, price, description } = body;
+function eventInput(body, booked = 0, image = '') {
+  const { title, category, date, time, venue, description } = body;
+  const seats = Number(body.seats); const price = Number(body.price);
   const dateTime = new Date(date + 'T' + time);
   if (!text(title, 3, 100) || !categories.includes(category) || !text(date) || !text(time) || !text(venue, 2, 100) || !text(description, 10, 2000) || !Number.isInteger(seats) || seats < 1 || seats < booked || seats > 10000 || typeof price !== 'number' || !Number.isFinite(price) || price < 0 || price > 100000 || !Number.isFinite(dateTime.getTime()) || dateTime <= new Date()) fail(400, 'Check event details: use a future date, whole seats, a valid fee and a description of at least 10 characters.');
-  return { title: title.trim(), category, date, time, venue: venue.trim(), seats, price, description: description.trim(), image: '' };
+  return { title: title.trim(), category, date, time, venue: venue.trim(), seats, price, description: description.trim(), image };
+}
+function imagePath(file) { return file ? '/uploads/' + file.filename : ''; }
+async function removeUploadedImage(image) {
+  if (!image || !image.startsWith('/uploads/')) return;
+  await fs.promises.unlink(path.join(uploadDirectory, path.basename(image))).catch(() => {});
 }
 
 app.get('/api/health', async (req, res) => { await database.command({ ping: 1 }); res.json({ status: 'ok', storage: 'mongodb' }); });
@@ -158,22 +193,23 @@ app.put('/api/profile', authenticate, async function (req, res) {
 app.post('/api/auth/logout', (req, res, next) => req.session.destroy(error => error ? next(error) : (res.clearCookie('campus.sid', { path: '/' }), res.json({ message: 'Logged out.' }))));
 
 app.get('/api/events', authenticate, async (req, res) => res.json(await database.collection('events').find({}).sort({ date: 1, time: 1 }).toArray()));
-app.post('/api/events', authenticate, faculty, async function (req, res) {
-  const event = { ...eventInput(req.body), id: await nextId('events'), booked: 0, organizer: req.user.name, ownerEmail: req.user.email, status: 'active', createdAt: new Date() };
+app.post('/api/events', authenticate, faculty, upload.single('poster'), async function (req, res) {
+  const event = { ...eventInput(req.body, 0, imagePath(req.file)), id: await nextId('events'), booked: 0, organizer: req.user.name, ownerEmail: req.user.email, status: 'active', createdAt: new Date() };
   await database.collection('events').insertOne(event); res.status(201).json(event);
 });
-app.put('/api/events/:id', authenticate, faculty, async function (req, res) {
+app.put('/api/events/:id', authenticate, faculty, upload.single('poster'), async function (req, res) {
   const event = await ownedEvent(req);
   if (event.status === 'cancelled') fail(409, 'Cancelled events cannot be edited.');
-  const updated = { ...event, ...eventInput(req.body, event.booked) };
+  const updated = { ...event, ...eventInput(req.body, event.booked, imagePath(req.file) || event.image) };
   await database.collection('events').updateOne({ id: event.id }, { $set: updated });
   await database.collection('tickets').updateMany({ eventId: event.id }, { $set: { eventTitle: updated.title, date: updated.date, time: updated.time, venue: updated.venue } });
+  if (req.file && event.image !== updated.image) await removeUploadedImage(event.image);
   res.json(updated);
 });
 app.delete('/api/events/:id', authenticate, faculty, async function (req, res) {
   const event = await ownedEvent(req);
   if (event.booked > 0) fail(409, 'Cannot delete an event with active registrations.');
-  await database.collection('events').deleteOne({ id: event.id }); res.json({ message: 'Event deleted.' });
+  await database.collection('events').deleteOne({ id: event.id }); await removeUploadedImage(event.image); res.json({ message: 'Event deleted.' });
 });
 
 app.get('/api/wishlist', authenticate, async (req, res) => res.json((await database.collection('wishlists').find({ email: req.user.email }).toArray()).map(item => item.eventId)));
@@ -234,10 +270,20 @@ app.post('/api/events/:id/check-in', authenticate, faculty, async function (req,
 });
 
 app.use('/api', (req, res) => res.status(404).json({ message: 'API route not found.' }));
-app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
-app.get('/style.css', (req, res) => res.sendFile(__dirname + '/style.css'));
-app.use('/js', express.static(__dirname + '/js'));
+app.use('/uploads', express.static(uploadDirectory, { fallthrough: false, index: false, dotfiles: 'deny', maxAge: '1d' }));
+if (fs.existsSync(clientBuildDirectory)) {
+  app.use(express.static(clientBuildDirectory, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '1d' : 0 }));
+  app.get('/{*splat}', (req, res) => res.sendFile(path.join(clientBuildDirectory, 'index.html')));
+} else {
+  // Keeps the old vanilla UI accessible until the first Vite build is created.
+  app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
+  app.get('/style.css', (req, res) => res.sendFile(__dirname + '/style.css'));
+  app.use('/js', express.static(__dirname + '/js'));
+}
 app.use((error, req, res, next) => {
+  if (req.file) removeUploadedImage(imagePath(req.file));
+  if (error instanceof multer.MulterError) return res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? 'Poster must be 5 MB or smaller.' : 'Upload only one poster image.' });
+  if (error.message === 'Only JPEG, PNG or WebP poster images are allowed.') return res.status(400).json({ message: error.message });
   // Keep database details out of the browser, but make local diagnosis clear in the terminal.
   if (!error.status) console.error('CampusPass API error:', error.message);
   res.status(error.status || 500).json({ message: error.status ? error.message : 'Something went wrong. Please try again.' });
@@ -245,6 +291,7 @@ app.use((error, req, res, next) => {
 
 async function setupDatabase() {
   await mongoose.connect(uri, { dbName: databaseName, serverSelectionTimeoutMS: 8000 });
+  provideSessionClient(mongoose.connection.getClient());
   database = mongooseDatabase();
   await Promise.all([
     User.init(), Event.init(), Ticket.init(), Wishlist.init(), Counter.init()
@@ -261,7 +308,9 @@ start().catch(error => {
   const detail = error && error.message ? error.message : 'Unknown connection error.';
   const dnsHint = /querySrv|ENOTFOUND|ECONNREFUSED.*_mongodb\._tcp/i.test(detail)
     ? ' Atlas SRV DNS lookup failed. Re-copy the exact Atlas driver URI, or use Atlas’s standard mongodb:// connection string if your network blocks SRV DNS.'
-    : '';
+    : /ETIMEDOUT|timed out/i.test(detail)
+      ? ' Atlas did not accept the network connection. In Atlas, add your current IP address under Network Access; also check that this network/firewall permits outbound port 27017.'
+      : '';
   console.error('CampusPass could not connect to MongoDB:' + dnsHint + ' ' + detail);
   process.exit(1);
 });
