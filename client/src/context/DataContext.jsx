@@ -27,15 +27,36 @@ export function DataProvider({ children }) {
 
   useEffect(() => { refresh().catch(() => {}); }, [refresh]);
 
-  async function toggleSaved(eventId) {
-    if (savedIds.includes(eventId)) {
-      await api.delete(`/wishlist/${eventId}`);
-      setSavedIds(ids => ids.filter(id => id !== eventId));
-    } else {
-      await api.post(`/wishlist/${eventId}`);
-      setSavedIds(ids => [...ids, eventId]);
-    }
+  // async function toggleSaved(eventId) {
+  //   if (savedIds.includes(eventId)) {
+  //     await api.delete(`/wishlist/${eventId}`);
+  //     setSavedIds(ids => ids.filter(id => id !== eventId));
+  //   } else {
+  //     await api.post(`/wishlist/${eventId}`);
+  //     setSavedIds(ids => [...ids, eventId]);
+  //   }
+  // }
+
+
+async function toggleSaved(eventId) {
+  if (savedIds.includes(eventId)) {
+    // Remove event from wishlist
+    await api.delete(`/wishlist/${eventId}`, {
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
+
+    setSavedIds(ids => ids.filter(id => id !== eventId));
+
+  } else {
+    // Add event to wishlist
+    await api.post(`/wishlist/${eventId}`, {});
+
+    setSavedIds(ids => [...ids, eventId]);
   }
+}
+
 
   return <DataContext.Provider value={{ events, tickets, savedIds, loading, error, refresh, toggleSaved }}>{children}</DataContext.Provider>;
 }

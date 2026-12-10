@@ -204,10 +204,27 @@ app.use('/api', (req, res) => res.status(404).json({ message: 'API route not fou
 app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
 app.get('/style.css', (req, res) => res.sendFile(__dirname + '/style.css'));
 app.use('/js', express.static(__dirname + '/js'));
+// app.use(function (error, req, res, next) {
+//   const status = error.status || 500;
+//   res.status(status).json({ message: status === 500 ? 'Something went wrong. Please try again.' : error.message });
+// });
+
+
 app.use(function (error, req, res, next) {
   const status = error.status || 500;
-  res.status(status).json({ message: status === 500 ? 'Something went wrong. Please try again.' : error.message });
+
+  console.error(
+    `ERROR CODE: ${status} | ${error.message}`
+  );
+
+  res.status(status).json({
+    message: status === 500
+      ? 'Something went wrong. Please try again.'
+      : error.message
+  });
 });
+
+
 async function start() {
   users.push({ id: nextUser++, name: 'Demo Faculty', email: 'faculty@campus.edu', department: 'Computer Science', role: 'faculty', passwordHash: await bcrypt.hash('123456', 10) });
   users.push({ id: nextUser++, name: 'Demo Student', email: 'student@campus.edu', department: 'BCA', role: 'student', passwordHash: await bcrypt.hash('123456', 10) });

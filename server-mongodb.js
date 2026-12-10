@@ -176,13 +176,31 @@ app.post('/api/auth/signup', async function (req, res, next) {
   try { await database.collection('users').insertOne(user); } catch (error) { if (duplicate(error)) fail(409, 'This email is already registered.'); throw error; }
   startSession(req, res, next, user);
 });
+// app.post('/api/auth/login', async function (req, res, next) {
+//   const { email, password, role } = req.body;
+//   if (!emailValid(email) || !text(password, 1, 72)) fail(400, 'Enter your email and password.');
+//   const user = await database.collection('users').findOne({ email: email.trim().toLowerCase(), role });
+//   if (!user || !await bcrypt.compare(password, user.passwordHash)) fail(401, 'Email, password or role is incorrect.');
+//   startSession(req, res, next, user);
+// });
+
 app.post('/api/auth/login', async function (req, res, next) {
   const { email, password, role } = req.body;
   if (!emailValid(email) || !text(password, 1, 72)) fail(400, 'Enter your email and password.');
-  const user = await database.collection('users').findOne({ email: email.trim().toLowerCase(), role });
-  if (!user || !await bcrypt.compare(password, user.passwordHash)) fail(401, 'Email, password or role is incorrect.');
+
+  const user = await database.collection('users').findOne({
+    email: email.trim().toLowerCase(),
+    role
+  });
+
+  if (!user || !await bcrypt.compare(password, user.passwordHash)) {
+    console.error('ERROR CODE: 401 - Incorrect email or password');
+    fail(401, 'Email, password or role is incorrect.');
+  }
+
   startSession(req, res, next, user);
 });
+
 app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: publicUser(req.user) }));
 app.put('/api/profile', authenticate, async function (req, res) {
   const { name, department } = req.body;
